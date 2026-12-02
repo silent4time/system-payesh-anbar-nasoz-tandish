@@ -1065,6 +1065,14 @@ function criticalHtml() {
     .join("");
   return `<table><thead><tr>${head.map((label, index) => `<th style="background:${colors[index]}">${label}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>${pagerHtml(view)}`;
 }
+function keywordIndex() {
+  if (!sourceTable) return -1;
+  return sourceTable.headers.findIndex((header) => cellText(header).includes("کلید"));
+}
+function keywordOf(row) {
+  const index = keywordIndex();
+  return index >= 0 ? cellText(row[index]) : "";
+}
 function loadMemory() {
   try {
     return JSON.parse(localStorage.getItem(MEMORY_KEY) || "null");
@@ -1085,6 +1093,7 @@ function currentStockRows() {
       id,
       category: map.category != null ? cellText(row[map.category]) : "",
       name: map.item != null ? cellText(row[map.item]) : "",
+      keyword: keywordOf(row),
       qty,
     });
   }
@@ -1094,14 +1103,16 @@ function rememberStock(when) {
   const rows = currentStockRows();
   if (!rows.length) return;
   const items = {};
-  for (const row of rows) items[row.id] = { qty: row.qty, name: row.name, category: row.category };
+  for (const row of rows) items[row.id] = { qty: row.qty, name: row.name, category: row.category, keyword: row.keyword };
   const fingerprint = Object.keys(items)
     .sort()
     .map((id) => `${id}:${items[id].qty}`)
     .join("|");
   const saved = loadMemory();
   if (saved?.fingerprint === fingerprint) {
-    incomingRows = saved.incoming || [];
+    const keys = {};
+    for (const row of rows) keys[row.id] = row.keyword || "";
+    incomingRows = (saved.incoming || []).map((row) => ({ ...row, keyword: row.keyword || keys[row.id] || "" }));
     incomingTitle = saved.title || incomingTitle;
     incomingNote = saved.note || "";
     return;
@@ -1144,17 +1155,17 @@ function rememberStock(when) {
 function incomingHtml() {
   const needle = queryText();
   const matched = incomingRows.filter(
-    (row) => !needle || `${row.category} ${row.id} ${row.name}`.toLowerCase().includes(needle),
+    (row) => !needle || `${row.category} ${row.id} ${row.name} ${row.keyword || ""}`.toLowerCase().includes(needle),
   );
   const view = pageOf(matched);
   const body = view.items
     .map(
       (row, index) =>
-        `<tr><td>${(view.page - 1) * pageSize + index + 1}</td><td>${esc(row.category)}</td><td>${esc(row.id)}</td><td>${esc(row.name)}</td><td>${money(row.before)}</td><td>${money(row.after)}</td><td style="background:#c6efce">${money(row.diff)}</td></tr>`,
+        `<tr><td>${(view.page - 1) * pageSize + index + 1}</td><td>${esc(row.category)}</td><td>${esc(row.id)}</td><td>${esc(row.name)}</td><td>${esc(row.keyword || "")}</td><td>${money(row.before)}</td><td>${money(row.after)}</td><td style="background:#c6efce">${money(row.diff)}</td></tr>`,
     )
     .join("");
   const note = incomingNote ? `<p class="muted">${esc(incomingNote)}</p>` : "";
-  return `<p style="font-weight:700;text-align:center">${esc(incomingTitle)}</p>${note}<table><thead><tr><th style="background:#1f6b45;color:#fff">ردیف</th><th style="background:#1f6b45;color:#fff">کد دسته بندی</th><th style="background:#1f6b45;color:#fff">شناسه مواد</th><th style="background:#1f6b45;color:#fff">شرح کالا</th><th style="background:#1f6b45;color:#fff">موجودی قبل</th><th style="background:#1f6b45;color:#fff">موجودی جدید</th><th style="background:#1f6b45;color:#fff">مقدار ورودی</th></tr></thead><tbody>${body}</tbody></table>${pagerHtml(view)}`;
+  return `<p style="font-weight:700;text-align:center">${esc(incomingTitle)}</p>${note}<table><thead><tr><th style="background:#1f6b45;color:#fff">ردیف</th><th style="background:#1f6b45;color:#fff">کد دسته بندی</th><th style="background:#1f6b45;color:#fff">شناسه مواد</th><th style="background:#1f6b45;color:#fff">شرح کالا</th><th style="background:#1f6b45;color:#fff">کلید واژه</th><th style="background:#1f6b45;color:#fff">موجودی قبل</th><th style="background:#1f6b45;color:#fff">موجودی جدید</th><th style="background:#1f6b45;color:#fff">مقدار ورودی</th></tr></thead><tbody>${body}</tbody></table>${pagerHtml(view)}`;
 }
 function contractorRows() {
   const merged = new Map();
@@ -1188,11 +1199,12 @@ function sourceHtml() {
     const next = inventory.byId.has(id) ? inventory.byId.get(id) : previous;
     const category = map.category != null ? cellText(row[map.category]) : "";
     const name = map.item != null ? cellText(row[map.item]) : "";
-    if (needle && `${category} ${id} ${name}`.toLowerCase().includes(needle) === false) continue;
-    matched.push(`<tr><td style="background:#bdd7ee">${esc(category)}</td><td style="background:#bdd7ee">${esc(id)}</td><td style="background:#bdd7ee">${esc(name)}</td><td style="background:${previous === next ? "#bdd7ee" : "#fff2cc"}">${esc(next)}</td></tr>`);
+    const keyword = keywordOf(row);
+    if (needle && `${category} ${id} ${name} ${keyword}`.toLowerCase().includes(needle) === false) continue;
+    matched.push(`<tr><td style="background:#bdd7ee">${esc(category)}</td><td style="background:#bdd7ee">${esc(id)}</td><td style="background:#bdd7ee">${esc(name)}</td><td style="background:#bdd7ee">${esc(keyword)}</td><td style="background:${previous === next ? "#bdd7ee" : "#fff2cc"}">${esc(next)}</td></tr>`);
   }
   const view = pageOf(matched);
-  return `<table><thead><tr><th style="background:#1f4e79;color:#fff">کد دسته بندی</th><th style="background:#1f4e79;color:#fff">شناسه مواد</th><th style="background:#1f4e79;color:#fff">شرح کالا</th><th style="background:#1f4e79;color:#fff">موجودی</th></tr></thead><tbody>${view.items.join("")}</tbody></table>${pagerHtml(view)}`;
+  return `<table><thead><tr><th style="background:#1f4e79;color:#fff">کد دسته بندی</th><th style="background:#1f4e79;color:#fff">شناسه مواد</th><th style="background:#1f4e79;color:#fff">شرح کالا</th><th style="background:#1f4e79;color:#fff">کلید واژه</th><th style="background:#1f4e79;color:#fff">موجودی</th></tr></thead><tbody>${view.items.join("")}</tbody></table>${pagerHtml(view)}`;
 }
 function bind() {
   document.querySelectorAll("#panel input[type=checkbox]").forEach((box) => {
@@ -1298,12 +1310,12 @@ function snapshotRows() {
   if (tab === "incoming") {
     return {
       title: incomingTitle,
-      headers: ["ردیف", "کد دسته بندی", "شناسه مواد", "شرح کالا", "موجودی قبل", "موجودی جدید", "مقدار ورودی"],
-      fills: ["#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45"],
-      headerInk: ["#fff", "#fff", "#fff", "#fff", "#fff", "#fff", "#fff"],
-      dataFills: ["#fff", "#fff", "#fff", "#fff", "#fff", "#fff", "#c6efce"],
-      weights: [8, 14, 18, 40, 12, 12, 12],
-      rows: incomingRows.map((row, index) => [String(index + 1), row.category, row.id, row.name, money(row.before), money(row.after), money(row.diff)]),
+      headers: ["ردیف", "کد دسته بندی", "شناسه مواد", "شرح کالا", "کلید واژه", "موجودی قبل", "موجودی جدید", "مقدار ورودی"],
+      fills: ["#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45", "#1f6b45"],
+      headerInk: ["#fff", "#fff", "#fff", "#fff", "#fff", "#fff", "#fff", "#fff"],
+      dataFills: ["#fff", "#fff", "#fff", "#fff", "#fff", "#fff", "#fff", "#c6efce"],
+      weights: [8, 12, 16, 28, 18, 10, 10, 10],
+      rows: incomingRows.map((row, index) => [String(index + 1), row.category, row.id, row.name, row.keyword || "", money(row.before), money(row.after), money(row.diff)]),
     };
   }
   if (tab === "contractor") {
@@ -1319,17 +1331,17 @@ function snapshotRows() {
   const map = sourceTable.map;
   return {
     title: "منبع بروزشده",
-    headers: ["کد دسته بندی", "شناسه مواد", "شرح کالا", "موجودی"],
-    fills: ["#1f4e79", "#1f4e79", "#1f4e79", "#1f4e79"],
-    headerInk: ["#ffffff", "#ffffff", "#ffffff", "#ffffff"],
-    dataFills: ["#d6e6f5", "#d6e6f5", "#d6e6f5", "#d6e6f5"],
-    weights: [16, 28, 40, 16],
+    headers: ["کد دسته بندی", "شناسه مواد", "شرح کالا", "کلید واژه", "موجودی"],
+    fills: ["#1f4e79", "#1f4e79", "#1f4e79", "#1f4e79", "#1f4e79"],
+    headerInk: ["#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff"],
+    dataFills: ["#d6e6f5", "#d6e6f5", "#d6e6f5", "#d6e6f5", "#d6e6f5"],
+    weights: [14, 22, 32, 18, 14],
     rows: sourceTable.rows
       .map((row) => {
         const id = cellText(row[map.id]).toUpperCase();
         if (!id) return null;
         const next = inventory.byId.has(id) ? inventory.byId.get(id) : row[map.qty];
-        return [map.category != null ? cellText(row[map.category]) : "", id, map.item != null ? cellText(row[map.item]) : "", String(next)];
+        return [map.category != null ? cellText(row[map.category]) : "", id, map.item != null ? cellText(row[map.item]) : "", keywordOf(row), String(next)];
       })
       .filter(Boolean),
   };
@@ -1546,7 +1558,7 @@ document.querySelectorAll("[data-tab]").forEach((button) => {
 document.getElementById("xlsx").addEventListener("click", async () => {
   if (!inventory || !sourceTable) return;
   if (tab === "incoming") {
-    const header = ["ردیف", "کد دسته بندی", "شناسه مواد", "شرح کالا", "موجودی قبل", "موجودی جدید", "مقدار ورودی"].map((label) => ({
+    const header = ["ردیف", "کد دسته بندی", "شناسه مواد", "شرح کالا", "کلید واژه", "موجودی قبل", "موجودی جدید", "مقدار ورودی"].map((label) => ({
       value: label,
       style: 4,
     }));
@@ -1555,11 +1567,12 @@ document.getElementById("xlsx").addEventListener("click", async () => {
       { value: row.category, style: 5 },
       { value: row.id, style: 5 },
       { value: row.name, style: 5 },
+      { value: row.keyword || "", style: 5 },
       { value: row.before, style: 5 },
       { value: row.after, style: 5 },
       { value: row.diff, style: 5 },
     ]);
-    const blob = await workbookBlob(incomingTitle, [header, ...body], { cols: [8, 16, 22, 55, 14, 14, 14], rowHeight: 22 });
+    const blob = await workbookBlob(incomingTitle, [header, ...body], { cols: [8, 16, 22, 42, 22, 14, 14, 14], rowHeight: 22 });
     download(new Uint8Array(await blob.arrayBuffer()), `${incomingTitle}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     toast("فایل اکسل دانلود شد.");
     return;
