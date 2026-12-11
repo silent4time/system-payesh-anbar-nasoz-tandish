@@ -1,34 +1,47 @@
+// هر ردیف: [کد, شرح, واحد, نرخ اسلب, نرخ بیلت, نرخ بلوم, توضیح, نوع("domestic"|"foreign")
+// نوع، دورهٔ پیش‌فرض نیاز (تنظیمات.requirementDays) را تعیین می‌کند؛ نه یک عدد ثابت.
+// توجه: دو قلم زیر بر اساس شرح «بلومی»/«بیلت و بلوم» به ستون بلوم منتقل یا تسهیم شدند؛
+// لطفاً نرخ‌ها را با واحد فنی تایید کنید (قابل ویرایش از تنظیمات مصرف هر تاندیش).
 const CATALOG = [
-  ["1207", "بتن 95 درصد آلومینا 0-6 ماله کشی", "Kg", null, 250, "طبق محاسبات مصرف 3 سال گذشته", 40],
-  ["1451", "بتن 80 گان", "Kg", null, 100, "100 کیلو به ازای هر تاندیش", 40],
-  ["1581", "شرود", "No", 1.3, null, "هر 3 تاندیش 4 شرود", 180],
-  ["1603", "سنگ درپوش بیلت D006", "No", null, 1, "هر تاندیش بیلت یک عدد", 40],
-  ["1605", "NSB", "No", 2, null, "هر تاندیش با نازل ثابت 2 عدد", 40],
-  ["1628", "توربو استاپ", "No", null, 1, "هر تاندیش بیلت یک عدد", 40],
-  ["1637", "صفحه محافظ دیواره بلومی", "No", null, 1, "هر تاندیش بیلت یک عدد", 40],
-  ["1638", "صفحه محافظ دیواره بیلتی", "No", null, 1, "هر تاندیش بیلت یک عدد", 40],
-  ["1640", "اسپینل کف / 760*700", "No", null, 0.012, "برای 7 تاندیش بیلت و بلوم در سال", 40],
-  ["1643", "اسپینل کف / 660*660", "No", 0.005, 0.03, "میانگین سالانه اسلب و بیلت", 40],
-  ["1647", "اسپینل کف / 900*900", "No", null, null, "", 40],
-  ["1656", "جرم روکش 1200 دقیقه تاندیش بلوم و بیلت", "Kg", null, 1515, "1515 کیلوگرم برای هر تاندیش بلوم و بیلت", 40],
-  ["1661", "جرم 85 درصد آلومینا ریختنی درپوش تاندیش بیلت", "Kg", null, 200, "", 40],
-  ["1662", "بتن 86 درصد آلومینا مونولیتیک تاندیش", "Kg", null, 3000, "طبق محاسبات مصرف 3 سال گذشته", 40],
-  ["1668", "بتن اسپینل نوسازی بیلت", "Kg", null, 50, "میانگین 50 عدد برای هر تاندیش", 40],
-  ["1672", "استوپر", "No", 2, null, "هر تاندیش 2 عدد", 180],
-  ["1674", "نازل بیرونی سیستم تیوب چنجر تاندیش اسلب", "No", 4, null, "هر تاندیش 4 عدد", 180],
-  ["1676", "نازل داخلی سیستم تیوب چنجر تاندیش اسلب", "No", 2, null, "هر تاندیش 2 عدد", 180],
-  ["1678", "استارتر تیوب", "No", 2, null, "هر تاندیش 2 عدد", 40],
-  ["1710", "نازل 16.5", "No", null, 6, "میانگین هر تاندیش بیلت و بلوم", 180],
-  ["1712", "نازل 17", "No", null, 6, "میانگین هر تاندیش بیلت و بلوم", 180],
-  ["1714", "نازل 17.5", "No", null, 6, "میانگین هر تاندیش بیلت و بلوم", 180],
-  ["1716", "نازل 18", "Kg", null, 6, "میانگین هر تاندیش بیلت و بلوم", 180],
-  ["1717", "نازل 18.5", "Kg", null, 6, "میانگین هر تاندیش بیلت و بلوم", 180],
-  ["1718", "نازل 19", "No", null, 6, "میانگین هر تاندیش بیلت و بلوم", 180],
-  ["1730", "قیف پره دار 25 سانت", "No", null, 3, "میانگین هر تاندیش بیلت", 40],
-  ["1731", "قیف پره دار 30 سانت", "No", null, 3, "", 40],
-  ["1732", "قیف پره دار 35 سانت", "No", null, 3, "", 40],
-  ["1746", "بلنک پلیت اسلب", "No", 0.2, null, "میانگین مصرف ماهیانه 20 عدد", 40],
+  ["1207", "بتن 95 درصد آلومینا 0-6 ماله کشی", "Kg", null, 250, null, "طبق محاسبات مصرف 3 سال گذشته", "domestic"],
+  ["1451", "بتن 80 گان", "Kg", null, 100, null, "100 کیلو به ازای هر تاندیش", "domestic"],
+  ["1581", "شرود", "No", 1.3, null, null, "هر 3 تاندیش 4 شرود", "foreign"],
+  ["1603", "سنگ درپوش بیلت D006", "No", null, 1, null, "هر تاندیش بیلت یک عدد", "domestic"],
+  ["1605", "NSB", "No", 2, null, null, "هر تاندیش با نازل ثابت 2 عدد", "domestic"],
+  ["1628", "توربو استاپ", "No", null, 1, null, "هر تاندیش بیلت یک عدد", "domestic"],
+  ["1637", "صفحه محافظ دیواره بلومی", "No", null, null, 1, "هر تاندیش بلوم یک عدد", "domestic"],
+  ["1638", "صفحه محافظ دیواره بیلتی", "No", null, 1, null, "هر تاندیش بیلت یک عدد", "domestic"],
+  ["1640", "اسپینل کف / 760*700", "No", null, 0.012, 0.012, "برای 7 تاندیش بیلت و بلوم در سال", "domestic"],
+  ["1643", "اسپینل کف / 660*660", "No", 0.005, 0.03, null, "میانگین سالانه اسلب و بیلت", "domestic"],
+  ["1647", "اسپینل کف / 900*900", "No", null, null, null, "", "domestic"],
+  ["1656", "جرم روکش 1200 دقیقه تاندیش بلوم و بیلت", "Kg", null, 1515, 1515, "1515 کیلوگرم برای هر تاندیش بلوم و بیلت", "domestic"],
+  ["1661", "جرم 85 درصد آلومینا ریختنی درپوش تاندیش بیلت", "Kg", null, 200, null, "", "domestic"],
+  ["1662", "بتن 86 درصد آلومینا مونولیتیک تاندیش", "Kg", null, 3000, null, "طبق محاسبات مصرف 3 سال گذشته", "domestic"],
+  ["1668", "بتن اسپینل نوسازی بیلت", "Kg", null, 50, null, "میانگین 50 عدد برای هر تاندیش", "domestic"],
+  ["1672", "استوپر", "No", 2, null, null, "هر تاندیش 2 عدد", "foreign"],
+  ["1674", "نازل بیرونی سیستم تیوب چنجر تاندیش اسلب", "No", 4, null, null, "هر تاندیش 4 عدد", "foreign"],
+  ["1676", "نازل داخلی سیستم تیوب چنجر تاندیش اسلب", "No", 2, null, null, "هر تاندیش 2 عدد", "foreign"],
+  ["1678", "استارتر تیوب", "No", 2, null, null, "هر تاندیش 2 عدد", "domestic"],
+  ["1710", "نازل 16.5", "No", null, 6, 6, "میانگین هر تاندیش بیلت و بلوم", "foreign"],
+  ["1712", "نازل 17", "No", null, 6, 6, "میانگین هر تاندیش بیلت و بلوم", "foreign"],
+  ["1714", "نازل 17.5", "No", null, 6, 6, "میانگین هر تاندیش بیلت و بلوم", "foreign"],
+  ["1716", "نازل 18", "Kg", null, 6, 6, "میانگین هر تاندیش بیلت و بلوم", "foreign"],
+  ["1717", "نازل 18.5", "Kg", null, 6, 6, "میانگین هر تاندیش بیلت و بلوم", "foreign"],
+  ["1718", "نازل 19", "No", null, 6, 6, "میانگین هر تاندیش بیلت و بلوم", "foreign"],
+  ["1730", "قیف پره دار 25 سانت", "No", null, 3, null, "میانگین هر تاندیش بیلت", "domestic"],
+  ["1731", "قیف پره دار 30 سانت", "No", null, 3, null, "", "domestic"],
+  ["1732", "قیف پره دار 35 سانت", "No", null, 3, null, "", "domestic"],
+  ["1746", "بلنک پلیت اسلب", "No", 0.2, null, null, "میانگین مصرف ماهیانه 20 عدد", "domestic"],
 ];
+
+// پیش‌فرض دوره مواد مورد نیاز به تفکیک نوع کالا (روز)؛ از تنظیمات کاربر قابل تغییر و ذخیره است.
+// این اعداد همان رفتار فعلی نرم‌افزار (40 روز داخلی / 180 روز یعنی 6 ماه خارجی) را حفظ می‌کنند.
+const DEFAULT_REQUIREMENT_DAYS = { domestic: 40, foreign: 180 };
+function requirementDaysFor(item, requirementDays) {
+  const map = requirementDays || DEFAULT_REQUIREMENT_DAYS;
+  const value = map[item[7]];
+  return Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : DEFAULT_REQUIREMENT_DAYS[item[7]] || 0;
+}
 
 function norm(value) {
   return String(value || "")
@@ -129,7 +142,7 @@ export async function zipFiles(entries) {
       u16(0x800),
       u16(8),
       u16(0),
-      u16(0),
+      u16(0x21),
       u32(crc),
       u32(compressed.length),
       u32(raw.length),
@@ -148,7 +161,7 @@ export async function zipFiles(entries) {
         u16(0x800),
         u16(8),
         u16(0),
-        u16(0),
+        u16(0x21),
         u32(crc),
         u32(compressed.length),
         u32(raw.length),
@@ -204,13 +217,38 @@ function sharedStrings(xml) {
   return values;
 }
 
+// رمزگشایی موجودیت‌های XML در یک گذر (بدون رمزگشایی دوباره): lt, gt, quot, apos, amp و موجودیت‌های عددی.
+// الگو با \u0026 نوشته شده تا در هیچ ابزار ویرایشی به خود نویسه تبدیل نشود.
+const XML_ENTITY = new RegExp("\u0026(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|quot|apos|amp);", "g");
+const XML_NAMED = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "\u0026" };
 function unescapeXml(value) {
-  return value
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, '"')
-    .replace(/'/g, "'")
-    .replace(/&/g, "&");
+  return String(value ?? "").replace(XML_ENTITY, (whole, body) => {
+    if (body[0] === "#") {
+      const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+      if (Number.isInteger(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)) return String.fromCodePoint(code);
+      return whole;
+    }
+    return XML_NAMED[body];
+  });
+}
+
+// ارقام فارسی (۰-۹) و عربی-هندی (٠-٩) را به ارقام لاتین تبدیل می‌کند.
+export function normalizeDigits(value) {
+  return String(value ?? "")
+    .replace(/[\u06f0-\u06f9]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
+    .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660));
+}
+// عدد را از متن می‌خواند (ارقام فارسی، جداکنندهٔ هزارگان «,» «،» «٬» و ممیز «٫»)؛ اگر عدد نبود NaN برمی‌گرداند.
+export function parseNumber(value) {
+  if (typeof value === "number") return value;
+  const text = normalizeDigits(value).replace(/[,\u060c\u066c\s]/g, "").replace(/\u066b/g, ".");
+  if (text === "") return NaN;
+  return Number(text);
+}
+
+function xmlAttr(tag, name) {
+  const match = new RegExp(`(?:^|[\\s<])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  return match ? (match[1] ?? match[2]) : undefined;
 }
 
 function colIndex(ref) {
@@ -243,8 +281,14 @@ export function parseSheet(xml, strings) {
         value = strings[index] || "";
       } else if (type === "inlineStr") {
         value = unescapeXml(/<t\b[^>]*>([\s\S]*?)<\/t>/.exec(body)?.[1] || "");
+      } else if (type === "str" || type === "e") {
+        value = unescapeXml(/<v>([\s\S]*?)<\/v>/.exec(body)?.[1] || "");
       } else {
-        value = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1] || "";
+        // سلول عددی (بدون t یا t="n") به‌صورت عدد برگردانده می‌شود تا نوع آن در خروجی حفظ شود.
+        const raw = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1] || "";
+        const numeric = type === "" || type === "n" ? Number(raw) : NaN;
+        const unsafeInteger = /^-?\d+$/.test(raw.trim()) && !Number.isSafeInteger(numeric);
+        value = raw.trim() !== "" && Number.isFinite(numeric) && !unsafeInteger ? numeric : raw;
       }
       const index = ref ? colIndex(ref) : cells.length;
       cells[index] = value;
@@ -260,13 +304,19 @@ export async function readWorkbook(buffer) {
   const strings = files.has("xl/sharedStrings.xml") ? sharedStrings(decodeXml(files.get("xl/sharedStrings.xml"))) : [];
   const workbook = decodeXml(files.get("xl/workbook.xml"));
   const rels = decodeXml(files.get("xl/_rels/workbook.xml.rels"));
-  const sheets = [...workbook.matchAll(/<sheet\b[^>]*name="([^"]+)"[^>]*r:id="([^"]+)"/g)].map((item) => ({
-    name: unescapeXml(item[1]),
-    id: item[2],
-  }));
+  // برچسب‌ها جدا خوانده می‌شوند تا ترتیب خصیصه‌ها (Id/Target و name/r:id) اهمیتی نداشته باشد.
+  const sheets = [...workbook.matchAll(/<sheet\b[^>]*>/g)]
+    .map((item) => ({ name: unescapeXml(xmlAttr(item[0], "name") ?? ""), id: xmlAttr(item[0], "r:id") }))
+    .filter((item) => item.id);
+  const relTargets = new Map();
+  for (const item of rels.matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = xmlAttr(item[0], "Id");
+    const target = xmlAttr(item[0], "Target");
+    if (id != null && target != null) relTargets.set(id, target);
+  }
   const out = [];
   for (const sheet of sheets) {
-    const target = new RegExp(`Id="${sheet.id}"[^>]*Target="([^"]+)"`).exec(rels)?.[1];
+    const target = relTargets.get(sheet.id);
     if (!target) continue;
     const path = target.startsWith("/") ? target.slice(1) : `xl/${target.replace(/^\.\.\//, "")}`;
     const key = files.has(path) ? path : `xl/${target}`;
@@ -308,7 +358,7 @@ function findHeader(rows) {
       else if (header.includes("کد و شرح") || (header.includes("شرح") && map.item == null)) map.item = col;
       else if (header.includes("موجود")) map.qty = col;
     });
-    if (map.qty != null && (map.id != null || map.item != null)) return { row: r, map, headers: rows[r].map(cellText) };
+    if (map.qty != null && (map.id != null || map.item != null)) return { row: r, map, headers: Array.from({ length: rows[r].length }, (_, i) => cellText(rows[r][i])) };
   }
   return null;
 }
@@ -344,7 +394,7 @@ export function inventoryFromSheets(sheets) {
         description = split.description;
       }
       if (!id) continue;
-      const qty = Number(String(row[found.map.qty] ?? "").replace(/,/g, "")) || 0;
+      const qty = parseNumber(row[found.map.qty]) || 0;
       lines.push({ category: carry, id, description, qty });
     }
     let score = lines.length;
@@ -378,7 +428,7 @@ function sheet1Items(sheets) {
     const match = marker.match(/^(\d{3,5})$/);
     if (match) code = match[1];
     if (!code || !description) continue;
-    const qty = Number(String(row[3] ?? "").replace(/,/g, ""));
+    const qty = parseNumber(row[3]);
     items.push({ code, description, qty: Number.isFinite(qty) ? qty : 0 });
   }
   return items;
@@ -388,12 +438,12 @@ export function readTable(sheets) {
   let best = null;
   for (const sheet of sheets) {
     const found = findHeader(sheet.rows);
-    if (!found?.map.id || found.map.qty == null) continue;
+    if (found?.map.id == null || found.map.qty == null) continue;
     const rows = [];
     for (let r = found.row + 1; r < sheet.rows.length; r += 1) {
       const id = cellText(sheet.rows[r][found.map.id]).toUpperCase();
       if (!id) continue;
-      rows.push(sheet.rows[r].map((value) => (value == null ? "" : value)));
+      rows.push(Array.from({ length: sheet.rows[r].length }, (_, i) => (sheet.rows[r][i] == null ? "" : sheet.rows[r][i])));
     }
     if (!best || rows.length > best.rows.length) {
       best = { name: sheet.name, headers: found.headers, map: found.map, rows };
@@ -443,7 +493,8 @@ function cellXml(ref, value, style) {
     const cached = typeof value.result === "number" && Number.isFinite(value.result) ? `<v>${value.result}</v>` : "";
     return `<c r="${ref}"${styleAttr}><f>${xmlText(value.formula)}</f>${cached}</c>`;
   }
-  return `<c r="${ref}" t="inlineStr"${styleAttr}><is><t>${xmlText(value ?? "")}</t></is></c>`;
+  if (value == null || value === "") return `<c r="${ref}"${styleAttr}/>`;
+  return `<c r="${ref}" t="inlineStr"${styleAttr}><is><t xml:space="preserve">${xmlText(value)}</t></is></c>`;
 }
 
 function sheetXml(rows, options = {}) {
@@ -600,7 +651,45 @@ function num(value, style) {
   return { value: Number(value) || 0, style };
 }
 
-export async function buildOutputs({ inventory, sourceTable, slab, billet, days, when, rates }) {
+const RATE_SIDES = { slab: 3, billet: 4, bloom: 5 };
+// نرخ مؤثر یک قلم برای اسلب/بیلت/بلوم: اگر کاربر مقداری وارد کرده باشد همان (خالی یعنی صفر)، وگرنه پیش‌فرض کاتالوگ.
+export function effectiveRate(item, rates, side) {
+  const custom = rates?.[item[0]];
+  const raw = custom?.[side];
+  if (raw == null) return Number(item[RATE_SIDES[side]]) || 0;
+  const n = parseNumber(raw);
+  return Number.isFinite(n) ? n : 0;
+}
+function finiteCount(value) {
+  const n = parseNumber(value);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+// محاسبهٔ مشترک «موجودی/نیاز/حد تحمل» برای صفحه و خروجی اکسل تا هیچ اختلافی بین آن‌ها نباشد.
+// موجودی همان‌طور که نمایش داده می‌شود به بالا گرد می‌شود و نیاز و حد تحمل از همین عدد گردشده محاسبه می‌شوند.
+export function needFigures(item, { slab, billet, bloom, days, rates, requirementDays }, rawStock) {
+  const span = days || 30;
+  const slabRate = effectiveRate(item, rates, "slab");
+  const billetRate = effectiveRate(item, rates, "billet");
+  const bloomRate = effectiveRate(item, rates, "bloom");
+  const stock = Math.ceil(Number(rawStock) || 0);
+  const reqDays = requirementDaysFor(item, requirementDays);
+  const daily = (slabRate * finiteCount(slab) + billetRate * finiteCount(billet) + bloomRate * finiteCount(bloom)) / span;
+  const rawNeed = daily * reqDays - stock;
+  return {
+    slabRate,
+    billetRate,
+    bloomRate,
+    reqDays,
+    span,
+    daily,
+    stock,
+    rawNeed,
+    need: Math.ceil(rawNeed),
+    tolerance: daily ? Math.ceil(stock / daily) : null,
+  };
+}
+
+export async function buildOutputs({ inventory, sourceTable, slab, billet, bloom, days, when, rates, requirementDays }) {
   const contractors = [];
   const seen = new Map();
   for (const line of inventory.lines) {
@@ -630,7 +719,7 @@ export async function buildOutputs({ inventory, sourceTable, slab, billet, days,
     if (inventory.byId.has(id)) {
       matched += 1;
       const next = inventory.byId.get(id);
-      const previous = Number(String(row[sourceTable.map.qty]).replace(/,/g, "")) || 0;
+      const previous = parseNumber(row[sourceTable.map.qty]) || 0;
       nextRow[sourceTable.map.qty] = { value: next, style: previous === next ? 2 : 3 };
       if (previous !== next) changed += 1;
     }
@@ -659,25 +748,24 @@ export async function buildOutputs({ inventory, sourceTable, slab, billet, days,
     })),
   ];
   let excelRow = 2;
+  const slabCount = finiteCount(slab);
+  const billetCount = finiteCount(billet);
+  const bloomCount = finiteCount(bloom);
   CATALOG.forEach((item) => {
-    const custom = rates?.[item[0]] || {};
-    const slabRate = custom.slab === "" || custom.slab == null ? item[3] || 0 : Number(custom.slab) || 0;
-    const billetRate = custom.billet === "" || custom.billet == null ? item[4] || 0 : Number(custom.billet) || 0;
-    const stock = Math.ceil(stockByCode.get(item[0]) || 0);
-    const dailyExpr = `(${slabRate}*${slab}+${billetRate}*${billet})/${days || 30}`;
-    const daily = (slabRate * slab + billetRate * billet) / (days || 30);
-    const rawNeed = daily * item[6] - stock;
-    if (rawNeed <= 0) return;
+    const figures = needFigures(item, { slab: slabCount, billet: billetCount, bloom: bloomCount, days, rates, requirementDays }, stockByCode.get(item[0]) || 0);
+    const { slabRate, billetRate, bloomRate, reqDays, stock } = figures;
+    const dailyExpr = `(${slabRate}*${slabCount}+${billetRate}*${billetCount}+${bloomRate}*${bloomCount})/${figures.span}`;
+    if (figures.rawNeed <= 0) return;
     excelRow += 1;
-    const need = Math.ceil(rawNeed);
-    const tolerance = daily ? Math.ceil(stock / daily) : "";
+    const need = figures.need;
+    const tolerance = figures.tolerance ?? "";
     critical.push([
       { value: { formula: "ROW()-2", result: excelRow - 2 }, style: 23 },
       { value: item[0], style: 14 },
       { value: item[1], style: 15 },
       { value: stock, style: 16 },
       { value: item[2], style: 17 },
-      { value: { formula: `ROUNDUP(${dailyExpr}*${item[6]}-D${excelRow},0)`, result: need }, style: 18 },
+      { value: { formula: `ROUNDUP(${dailyExpr}*${reqDays}-D${excelRow},0)`, result: need }, style: 18 },
       {
         value: { formula: `IF(${dailyExpr}=0,"",ROUNDUP(D${excelRow}/(${dailyExpr}),0))`, result: tolerance },
         style: 19,
@@ -686,7 +774,7 @@ export async function buildOutputs({ inventory, sourceTable, slab, billet, days,
   });
   critical.push([]);
   const firstNote = critical.length + 1;
-  const sentence = `این آمار جهت ریخته گری بیلت تعداد ${billet} تاندیش و اسلب حدود ${slab} تاندیش در نظر گرفته شده است`;
+  const sentence = `این آمار جهت ریخته گری بیلت تعداد ${billetCount} تاندیش، بلوم تعداد ${bloomCount} تاندیش و اسلب حدود ${slabCount} تاندیش در نظر گرفته شده است`;
   critical.push([
     { value: "" },
     { value: "توضیحات", style: 27 },
@@ -730,4 +818,4 @@ export async function buildOutputs({ inventory, sourceTable, slab, billet, days,
   return { folder, stamp, matched, changed, contractorCount: contractors.length, bytes: folder };
 }
 
-export { jalali, CATALOG };
+export { jalali, CATALOG, DEFAULT_REQUIREMENT_DAYS, requirementDaysFor };

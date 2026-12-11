@@ -4,26 +4,43 @@ let tab = "critical";
 let page = 1;
 let pageSize = 20;
 let toastTimer = 0;
+const toastQueue = [];
+let toastActive = false;
 let incomingRows = [];
 let incomingTitle = "ورودی کالا";
 let incomingNote = "اولین موجودی که آپلود شود در حافظه می‌ماند. از فایل بعدی، افزایش‌ها اینجا می‌آید.";
 let pendingRemember = false;
 const MEMORY_KEY = "refractory-stock-memory";
+const SETTINGS_KEY = "refractory-stock-settings";
+const LAST_FILES_KEY = "refractory-stock-last-files";
 let rateTab = "billet";
 const excluded = new Set();
 const qtyOverride = {};
 const rates = {};
+let requirementDays = { ...DEFAULT_REQUIREMENT_DAYS };
 const msg = document.getElementById("msg");
 
 function numInput(id) {
-  const n = Number(document.getElementById(id).value);
+  const n = parseNumber(document.getElementById(id).value);
   return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+// ارقام فارسی/عربی را هنگام تایپ به لاتین برمی‌گرداند تا آنچه کاربر می‌بیند همان چیزی باشد که محاسبه می‌شود.
+function normalizeField(input) {
+  const fixed = normalizeDigits(input.value).replace(/\u066b/g, ".");
+  if (fixed !== input.value) input.value = fixed;
+  return fixed;
+}
+function positiveOr(value, fallback) {
+  const n = parseNumber(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 function esc(value) {
   return String(value ?? "")
     .replace(/\u0026/g, "\u0026amp;")
     .replace(/</g, "\u0026lt;")
-    .replace(/>/g, "\u0026gt;");
+    .replace(/>/g, "\u0026gt;")
+    .replace(/"/g, "\u0026quot;")
+    .replace(/'/g, "\u0026#39;");
 }
 function money(value) {
   const rounded = Math.ceil(Number(value) || 0);
@@ -32,16 +49,15 @@ function money(value) {
 }
 function ensureRates() {
   for (const item of CATALOG) {
-    if (!rates[item[0]]) {
-      rates[item[0]] = { slab: item[3] == null ? "" : String(item[3]), billet: item[4] == null ? "" : String(item[4]) };
+    if (!isPlainObject(rates[item[0]])) rates[item[0]] = {};
+    const entry = rates[item[0]];
+    for (const [side, column] of [["slab", 3], ["billet", 4], ["bloom", 5]]) {
+      if (entry[side] == null) entry[side] = item[column] == null ? "" : String(item[column]);
     }
   }
 }
 function sideRate(item, side) {
-  const raw = rates[item[0]]?.[side];
-  if (raw == null || raw === "") return 0;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : 0;
+  return effectiveRate(item, rates, side);
 }
 function isContractorText(description) {
   return (String(description || "").toUpperCase().match(/[0-9A-Z]{8,}/g) || []).some((token) => token.slice(4, 8) === "0000");
@@ -58,21 +74,27 @@ function detailLines() {
 }
 function groups() {
   ensureRates();
-  const slab = numInput("slab");
-  const billet = numInput("billet");
-  const days = 30;
+  const settings = {
+    slab: numInput("slab"),
+    billet: numInput("billet"),
+    bloom: numInput("bloom"),
+    days: 30,
+    rates,
+    requirementDays,
+  };
+  const details = detailLines();
   return CATALOG.map((item, index) => {
-    const lines = detailLines().filter((line) => line.code === item[0]);
-    const stock = lines.reduce((sum, line) => (excluded.has(line.key) ? sum : sum + line.qty), 0);
-    const daily = (sideRate(item, "slab") * slab + sideRate(item, "billet") * billet) / days;
-    const need = daily * item[6] - stock;
+    const lines = details.filter((line) => line.code === item[0]);
+    const rawStock = lines.reduce((sum, line) => (excluded.has(line.key) ? sum : sum + line.qty), 0);
+    // همان تابعی که خروجی اکسل استفاده می‌کند؛ تا اختلاف گردکردن بین صفحه و اکسل پیش نیاید.
+    const figures = needFigures(item, settings, rawStock);
     return {
       index: index + 1,
       item,
       lines,
-      stock,
-      need,
-      tolerance: daily ? stock / daily : null,
+      stock: figures.stock,
+      need: figures.rawNeed,
+      tolerance: figures.tolerance,
     };
   });
 }
@@ -178,10 +200,31 @@ function keywordOf(row) {
   const index = keywordIndex();
   return index >= 0 ? cellText(row[index]) : "";
 }
+function isPlainObject(value) {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+const storageWarned = new Set();
+function warnStorage(key, message) {
+  if (storageWarned.has(key)) return;
+  storageWarned.add(key);
+  toast(message);
+}
+function storageAvailable() {
+  try {
+    const probe = "__refractory_probe__";
+    localStorage.setItem(probe, "1");
+    localStorage.removeItem(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function loadMemory() {
   try {
-    return JSON.parse(localStorage.getItem(MEMORY_KEY) || "null");
+    const parsed = JSON.parse(localStorage.getItem(MEMORY_KEY) || "null");
+    return isPlainObject(parsed) ? parsed : null;
   } catch {
+    warnStorage("memory-read", "خواندن تاریخچهٔ موجودی از حافظهٔ مرورگر ممکن نشد؛ تشخیص ورودی کالا ممکن است نادرست باشد.");
     return null;
   }
 }
@@ -192,7 +235,7 @@ function currentStockRows() {
   for (const row of sourceTable.rows) {
     const id = cellText(row[map.id]).toUpperCase();
     if (!id) continue;
-    const stored = Number(String(row[map.qty] ?? "").replace(/,/g, "")) || 0;
+    const stored = parseNumber(row[map.qty]) || 0;
     const qty = inventory.byId.has(id) ? inventory.byId.get(id) : stored;
     rows.push({
       id,
@@ -217,13 +260,13 @@ function rememberStock(when) {
   if (saved?.fingerprint === fingerprint) {
     const keys = {};
     for (const row of rows) keys[row.id] = row.keyword || "";
-    incomingRows = (saved.incoming || []).map((row) => ({ ...row, keyword: row.keyword || keys[row.id] || "" }));
+    incomingRows = (Array.isArray(saved.incoming) ? saved.incoming : []).map((row) => ({ ...row, keyword: row.keyword || keys[row.id] || "" }));
     incomingTitle = saved.title || incomingTitle;
     incomingNote = saved.note || "";
     return;
   }
   const found = [];
-  if (saved?.items) {
+  if (isPlainObject(saved?.items)) {
     for (const row of rows) {
       const prev = saved.items[row.id];
       const before = prev ? Number(prev.qty) || 0 : 0;
@@ -236,26 +279,108 @@ function rememberStock(when) {
   const date = jalali(when || new Date());
   incomingRows = found;
   incomingTitle = `ورودی کالا تا تاریخ ${date}`;
-  incomingNote = saved?.items
+  const hasBaseline = isPlainObject(saved?.items);
+  incomingNote = hasBaseline
     ? found.length
       ? ""
       : "نسبت به موجودی ذخیره‌شده، ورودی جدیدی نیست."
     : "این موجودی به‌عنوان مبنا ذخیره شد. با آپلود موجودی بعدی، افزایش‌ها اینجا می‌آید.";
+  let persisted = true;
   try {
     localStorage.setItem(
       MEMORY_KEY,
       JSON.stringify({ date, items, incoming: incomingRows, title: incomingTitle, note: incomingNote, fingerprint }),
     );
   } catch {
-    /* حافظه مرورگر پر است */
+    persisted = false;
+    warnStorage("memory-write", "ذخیرهٔ تاریخچهٔ موجودی در حافظهٔ مرورگر ممکن نشد؛ مقایسه با بار بعدی پایدار نخواهد بود.");
+  }
+  if (!persisted) {
+    // پیام موفقیت دروغ نشان داده نشود: صریحاً می‌گوییم مبنای جدید ذخیره نشد.
+    incomingNote = hasBaseline
+      ? found.length
+        ? "ورودی‌ها نسبت به آخرین موجودی ذخیره‌شده محاسبه شد، ولی مبنای جدید در حافظهٔ مرورگر ذخیره نشد."
+        : "نسبت به موجودی ذخیره‌شده، ورودی جدیدی نیست؛ ولی مبنای جدید در حافظهٔ مرورگر ذخیره نشد."
+      : "این موجودی در حافظهٔ مرورگر ذخیره نشد؛ مقایسهٔ ورودی کالا با فایل بعدی ممکن نخواهد بود.";
+  }
+}
+function bytesToBase64(bytes) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(binary);
+}
+function loadSettings() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    warnStorage("settings-read", "خواندن تنظیمات ذخیره‌شده ممکن نشد.");
+    return null;
+  }
+}
+function saveSettings() {
+  try {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        slab: document.getElementById("slab")?.value,
+        billet: document.getElementById("billet")?.value,
+        bloom: document.getElementById("bloom")?.value,
+        rates,
+        requirementDays,
+      }),
+    );
+  } catch {
+    warnStorage("settings-write", "ذخیرهٔ تنظیمات (نرخ‌ها، تعداد تاندیش‌ها، دورهٔ نیاز) در حافظهٔ مرورگر ممکن نشد.");
+  }
+}
+function applySettings() {
+  const saved = loadSettings();
+  if (!saved) return;
+  if (saved.slab != null) document.getElementById("slab").value = saved.slab;
+  if (saved.billet != null) document.getElementById("billet").value = saved.billet;
+  if (saved.bloom != null) document.getElementById("bloom").value = saved.bloom;
+  if (saved.rates && typeof saved.rates === "object") {
+    for (const code of Object.keys(saved.rates)) rates[code] = { ...saved.rates[code] };
+  }
+  if (saved.requirementDays) {
+    requirementDays = {
+      domestic: positiveOr(saved.requirementDays.domestic, DEFAULT_REQUIREMENT_DAYS.domestic),
+      foreign: positiveOr(saved.requirementDays.foreign, DEFAULT_REQUIREMENT_DAYS.foreign),
+    };
+  }
+}
+function saveLastFile(kind, name, bytes) {
+  try {
+    let current = {};
+    try {
+      const parsed = JSON.parse(localStorage.getItem(LAST_FILES_KEY) || "{}");
+      if (isPlainObject(parsed)) current = parsed;
+    } catch {
+      current = {}; // مقدار قبلی خراب است؛ پاک‌سازی و بازنویسی تمیز
+    }
+    current[kind] = { name, data: bytesToBase64(bytes) };
+    localStorage.setItem(LAST_FILES_KEY, JSON.stringify(current));
+  } catch {
+    warnStorage("last-file-write", "ذخیرهٔ فایل برای بارگذاری خودکار در دفعهٔ بعد ممکن نشد (احتمالاً حجم فایل زیاد یا حافظهٔ مرورگر پر است).");
+  }
+}
+function loadLastFiles() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LAST_FILES_KEY) || "null");
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    warnStorage("last-file-read", "خواندن آخرین فایل‌های ذخیره‌شده ممکن نشد.");
+    return null;
   }
 }
 (function restoreIncoming() {
   const saved = loadMemory();
   if (!saved) return;
-  incomingRows = saved.incoming || [];
-  incomingTitle = saved.title || incomingTitle;
-  incomingNote = saved.note || (incomingRows.length ? "" : incomingNote);
+  incomingRows = Array.isArray(saved.incoming) ? saved.incoming : [];
+  incomingTitle = typeof saved.title === "string" && saved.title ? saved.title : incomingTitle;
+  incomingNote = typeof saved.note === "string" && saved.note ? saved.note : incomingRows.length ? "" : incomingNote;
 })();
 function incomingHtml() {
   const needle = queryText();
@@ -300,7 +425,7 @@ function sourceHtml() {
   for (const row of sourceTable.rows) {
     const id = cellText(row[map.id]).toUpperCase();
     if (!id) continue;
-    const previous = Number(String(row[map.qty] ?? "").replace(/,/g, "")) || 0;
+    const previous = parseNumber(row[map.qty]) || 0;
     const next = inventory.byId.has(id) ? inventory.byId.get(id) : previous;
     const category = map.category != null ? cellText(row[map.category]) : "";
     const name = map.item != null ? cellText(row[map.item]) : "";
@@ -322,7 +447,9 @@ function bind() {
   });
   document.querySelectorAll("#panel input.qty").forEach((input) => {
     input.addEventListener("input", () => {
-      qtyOverride[input.dataset.key] = input.value.replace(/[^\d.-]/g, "");
+      const cleaned = normalizeField(input).replace(/[^\d.-]/g, "");
+      if (cleaned !== input.value) input.value = cleaned;
+      qtyOverride[input.dataset.key] = cleaned;
       paintSummary(input.dataset.code);
     });
   });
@@ -348,12 +475,27 @@ function render() {
   document.querySelectorAll("[data-tab]").forEach((button) => button.classList.toggle("on", button.dataset.tab === tab));
   bind();
 }
-function toast(text) {
+// صف پیام‌ها: هر پیام (به‌ویژه هشدار حافظه) تا پایان نمایش خود می‌ماند و پیام بعدی جایش را نمی‌گیرد.
+function nextToast() {
   const el = document.getElementById("toast");
-  el.textContent = text;
+  const item = toastQueue.shift();
+  if (!item) {
+    toastActive = false;
+    el.classList.remove("show");
+    return;
+  }
+  toastActive = true;
+  el.textContent = item.text;
   el.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
+  toastTimer = setTimeout(nextToast, item.ms);
+}
+function toast(text, ms = 3200) {
+  if (!text) return;
+  const last = toastQueue[toastQueue.length - 1];
+  if (last && last.text === text) return;
+  if (toastQueue.length >= 8) toastQueue.shift();
+  toastQueue.push({ text, ms });
+  if (!toastActive) nextToast();
 }
 function showError(text) {
   const box = document.getElementById("msg");
@@ -361,10 +503,13 @@ function showError(text) {
   box.textContent = text || "";
 }
 function download(bytes, name, type) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([bytes], { type }));
+  link.href = url;
   link.download = name;
   link.click();
+  // آزادسازی نشانی موقت تا حافظه نشت نکند.
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 async function unzipEntry(bytes, suffix) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -398,7 +543,7 @@ function snapshotRows() {
       fills: ["#ffffff", "#ffc000", "#4b93db", "#c8e4fa", "#aeaeae", "#ffff00", "#ff5353"],
       dataFills: ["#ffffff", "#ffc000", "#4b93db", "#c8e4fa", "#aeaeae", "#ffff00", "#ff5353"],
       weights: [8, 12, 46, 10, 9, 12, 10],
-      note: `این آمار جهت ریخته گری بیلت تعداد ${numInput("billet")} تاندیش و اسلب حدود ${numInput("slab")} تاندیش در نظر گرفته شده است`,
+      note: `این آمار جهت ریخته گری بیلت تعداد ${numInput("billet")} تاندیش، بلوم تعداد ${numInput("bloom")} تاندیش و اسلب حدود ${numInput("slab")} تاندیش در نظر گرفته شده است`,
       rows: groups()
         .filter((group) => group.need > 0)
         .map((group, index) => [
@@ -622,8 +767,11 @@ document.getElementById("inv").addEventListener("change", async (event) => {
   if (!file) return;
   showError("");
   try {
-    inventory = inventoryFromSheets(await readWorkbook(await file.arrayBuffer()));
-    if (!inventory.lines.length) throw new Error("ردیف کالا پیدا نشد");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // اول اعتبارسنجی؛ تا وقتی فایل معتبر نباشد وضعیت قبلی (inventory، برچسب، ویرایش‌ها) دست‌نخورده می‌ماند.
+    const loaded = inventoryFromSheets(await readWorkbook(bytes));
+    if (!loaded.lines.length) throw new Error("ردیف کالا پیدا نشد");
+    inventory = loaded;
     excluded.clear();
     for (const key of Object.keys(qtyOverride)) delete qtyOverride[key];
     document.getElementById("inv-label").textContent = fileMeta(file.name, inventory.lines.length, "رکورد");
@@ -631,6 +779,7 @@ document.getElementById("inv").addEventListener("change", async (event) => {
     page = 1;
     if (sourceTable) rememberStock(new Date());
     else pendingRemember = true;
+    saveLastFile("inventory", file.name, bytes);
     render();
     document.getElementById("workspace").scrollIntoView({ behavior: "smooth", block: "start" });
     toast(incomingNote || `${incomingRows.length} قلم در ${incomingTitle}`);
@@ -642,17 +791,25 @@ document.getElementById("src").addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
   try {
-    await loadSource(new Uint8Array(await file.arrayBuffer()), file.name);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await loadSource(bytes, file.name);
     if (inventory && pendingRemember) {
       rememberStock(new Date());
       pendingRemember = false;
     }
+    saveLastFile("source", file.name, bytes);
     if (inventory) render();
   } catch (error) {
     showError(error.message || "خواندن منبع ممکن نشد");
   }
 });
-["slab", "billet"].forEach((id) => document.getElementById(id).addEventListener("input", () => inventory && render()));
+["slab", "billet", "bloom"].forEach((id) =>
+  document.getElementById(id).addEventListener("input", (event) => {
+    normalizeField(event.target);
+    saveSettings();
+    if (inventory) render();
+  }),
+);
 document.querySelectorAll("[data-tab]").forEach((button) => {
   button.addEventListener("click", () => {
     tab = button.dataset.tab;
@@ -688,9 +845,11 @@ document.getElementById("xlsx").addEventListener("click", async () => {
     sourceTable,
     slab: numInput("slab"),
     billet: numInput("billet"),
+    bloom: numInput("bloom"),
     days: 30,
     when: new Date(),
     rates,
+    requirementDays,
   });
   const file = await unzipEntry(packed.bytes, suffix);
   download(file, suffix, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -698,6 +857,17 @@ document.getElementById("xlsx").addEventListener("click", async () => {
 });
 async function visual(kind) {
   if (!inventory) return;
+  // بوم فونت را خودش بارگذاری نمی‌کند؛ پیش از رسم تا حداکثر ۱٫۵ ثانیه منتظر وزیرمتن می‌مانیم.
+  try {
+    if (document.fonts?.load) {
+      await Promise.race([
+        Promise.all([document.fonts.load("15px Vazirmatn"), document.fonts.load("bold 16px Vazirmatn")]),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
+    }
+  } catch {
+    /* فونت جایگزین استفاده می‌شود */
+  }
   const spec = snapshotRows();
   const canvases = sheetCanvases(spec);
   const images = [];
@@ -718,14 +888,18 @@ function renderRates() {
   ensureRates();
   const box = document.getElementById("rate-list");
   if (!box) return;
-  box.innerHTML = CATALOG.filter((item) => (rateTab === "billet" ? item[4] != null : item[3] != null))
+  const rateColumn = { billet: 4, slab: 3, bloom: 5 }[rateTab];
+  box.innerHTML = CATALOG.filter((item) => item[rateColumn] != null)
     .map(
       (item) => `<label class="rate"><b>${item[0]}</b><span>${esc(item[1])}</span><input data-code="${item[0]}" data-side="${rateTab}" value="${esc(rates[item[0]][rateTab])}"/></label>`,
     )
     .join("");
   box.querySelectorAll("input").forEach((input) => {
     input.addEventListener("input", () => {
-      rates[input.dataset.code][input.dataset.side] = input.value.replace(/[^\d.]/g, "");
+      const cleaned = normalizeField(input).replace(/[^\d.]/g, "");
+      if (cleaned !== input.value) input.value = cleaned;
+      rates[input.dataset.code][input.dataset.side] = cleaned;
+      saveSettings();
       if (inventory) render();
     });
   });
@@ -748,6 +922,60 @@ document.getElementById("query")?.addEventListener("input", () => {
   page = 1;
   if (inventory) render();
 });
-loadSource(b64Bytes(DEFAULT_SOURCE), "منبع اصلی نمونه").catch(() => {
-  showError("منبع نمونه باز نشد. فایل منبع را خودت بگذار.");
+document.getElementById("req-domestic")?.addEventListener("input", () => {
+  requirementDays.domestic = positiveOr(normalizeField(document.getElementById("req-domestic")), DEFAULT_REQUIREMENT_DAYS.domestic);
+  saveSettings();
+  if (inventory) render();
 });
+document.getElementById("req-foreign")?.addEventListener("input", () => {
+  requirementDays.foreign = positiveOr(normalizeField(document.getElementById("req-foreign")), DEFAULT_REQUIREMENT_DAYS.foreign);
+  saveSettings();
+  if (inventory) render();
+});
+
+if (!storageAvailable()) {
+  showError("حافظهٔ مرورگر در دسترس نیست؛ تنظیمات، تاریخچهٔ ورودی کالا و آخرین فایل‌ها ذخیره نخواهند شد.");
+}
+applySettings();
+if (document.getElementById("req-domestic")) document.getElementById("req-domestic").value = requirementDays.domestic;
+if (document.getElementById("req-foreign")) document.getElementById("req-foreign").value = requirementDays.foreign;
+
+async function boot() {
+  const lastFiles = loadLastFiles();
+  let sourceReady = false;
+  if (lastFiles?.source?.data) {
+    try {
+      await loadSource(b64Bytes(lastFiles.source.data), lastFiles.source.name || "منبع ذخیره‌شده");
+      sourceReady = true;
+    } catch {
+      sourceReady = false;
+    }
+  }
+  if (!sourceReady) {
+    try {
+      await loadSource(b64Bytes(DEFAULT_SOURCE), "منبع اصلی نمونه");
+    } catch {
+      showError("منبع نمونه باز نشد. فایل منبع را خودت بگذار.");
+    }
+  }
+  if (lastFiles?.inventory?.data) {
+    try {
+      const bytes = b64Bytes(lastFiles.inventory.data);
+      const loaded = inventoryFromSheets(await readWorkbook(bytes));
+      if (loaded.lines.length) {
+        inventory = loaded;
+        document.getElementById("inv-label").textContent = fileMeta(
+          lastFiles.inventory.name || "آخرین موجودی ذخیره‌شده",
+          inventory.lines.length,
+          "رکورد",
+        );
+        tab = "critical";
+        page = 1;
+        render();
+      }
+    } catch {
+      /* آخرین موجودی ذخیره‌شده خوانا نبود؛ کاربر می‌تواند دوباره آپلود کند */
+    }
+  }
+}
+boot();
