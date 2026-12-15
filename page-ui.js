@@ -1,5 +1,7 @@
 let inventory = null;
 let sourceTable = null;
+// فقط آپلود صریح موجودی این را روشن می‌کند. بازیابی آخرین فایل، مگر اینکه همان آپلود پرچم را ذخیره کرده باشد، قلمی را صفر نمی‌کند.
+let zeroAbsentSourceItems = false;
 let tab = "critical";
 let page = 1;
 let pageSize = 20;
@@ -235,14 +237,12 @@ function currentStockRows() {
   for (const row of sourceTable.rows) {
     const id = cellText(row[map.id]).toUpperCase();
     if (!id) continue;
-    const stored = parseNumber(row[map.qty]) || 0;
-    const qty = inventory.byId.has(id) ? inventory.byId.get(id) : stored;
     rows.push({
       id,
       category: map.category != null ? cellText(row[map.category]) : "",
       name: map.item != null ? cellText(row[map.item]) : "",
       keyword: keywordOf(row),
-      qty,
+      qty: effectiveSourceQty(row, map, inventory, zeroAbsentSourceItems),
     });
   }
   return rows;
@@ -351,7 +351,7 @@ function applySettings() {
     };
   }
 }
-function saveLastFile(kind, name, bytes) {
+function saveLastFile(kind, name, bytes, extra) {
   try {
     let current = {};
     try {
@@ -360,7 +360,15 @@ function saveLastFile(kind, name, bytes) {
     } catch {
       current = {}; // مقدار قبلی خراب است؛ پاک‌سازی و بازنویسی تمیز
     }
-    current[kind] = { name, data: bytesToBase64(bytes) };
+    const entry = { name, data: bytesToBase64(bytes) };
+    // پرچم zeroAbsent فقط با آپلود موفق موجودی ذخیره می‌شود تا بازیابی بعدی آپلود جدید حساب نشود.
+    if (isPlainObject(extra)) {
+      for (const key of Object.keys(extra)) {
+        if (key === "name" || key === "data") continue;
+        entry[key] = extra[key];
+      }
+    }
+    current[kind] = entry;
     localStorage.setItem(LAST_FILES_KEY, JSON.stringify(current));
   } catch {
     warnStorage("last-file-write", "ذخیرهٔ فایل برای بارگذاری خودکار در دفعهٔ بعد ممکن نشد (احتمالاً حجم فایل زیاد یا حافظهٔ مرورگر پر است).");
@@ -426,7 +434,7 @@ function sourceHtml() {
     const id = cellText(row[map.id]).toUpperCase();
     if (!id) continue;
     const previous = parseNumber(row[map.qty]) || 0;
-    const next = inventory.byId.has(id) ? inventory.byId.get(id) : previous;
+    const next = effectiveSourceQty(row, map, inventory, zeroAbsentSourceItems);
     const category = map.category != null ? cellText(row[map.category]) : "";
     const name = map.item != null ? cellText(row[map.item]) : "";
     const keyword = keywordOf(row);
@@ -590,7 +598,9 @@ function snapshotRows() {
       .map((row) => {
         const id = cellText(row[map.id]).toUpperCase();
         if (!id) return null;
-        const next = inventory.byId.has(id) ? inventory.byId.get(id) : row[map.qty];
+        const next = inventory.byId.has(id) || zeroAbsentSourceItems
+          ? effectiveSourceQty(row, map, inventory, zeroAbsentSourceItems)
+          : row[map.qty];
         return [map.category != null ? cellText(row[map.category]) : "", id, map.item != null ? cellText(row[map.item]) : "", keywordOf(row), String(next)];
       })
       .filter(Boolean),
@@ -768,10 +778,11 @@ document.getElementById("inv").addEventListener("change", async (event) => {
   showError("");
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    // اول اعتبارسنجی؛ تا وقتی فایل معتبر نباشد وضعیت قبلی (inventory، برچسب، ویرایش‌ها) دست‌نخورده می‌ماند.
-    const loaded = inventoryFromSheets(await readWorkbook(bytes));
-    if (!loaded.lines.length) throw new Error("ردیف کالا پیدا نشد");
-    inventory = loaded;
+    // اول اعتبارسنجی؛ تا وقتی فایل معتبر نباشد وضعیت قبلی (inventory، برچسب، ویرایش‌ها و صفرها) دست‌نخورده می‌ماند.
+    const next = await resolveInventoryLoad({ inventory, zeroAbsent: zeroAbsentSourceItems }, bytes, { type: "upload" });
+    if (!next.accepted) throw next.error || new Error("ردیف کالا پیدا نشد");
+    inventory = next.inventory;
+    zeroAbsentSourceItems = next.zeroAbsent;
     excluded.clear();
     for (const key of Object.keys(qtyOverride)) delete qtyOverride[key];
     document.getElementById("inv-label").textContent = fileMeta(file.name, inventory.lines.length, "رکورد");
@@ -779,7 +790,7 @@ document.getElementById("inv").addEventListener("change", async (event) => {
     page = 1;
     if (sourceTable) rememberStock(new Date());
     else pendingRemember = true;
-    saveLastFile("inventory", file.name, bytes);
+    saveLastFile("inventory", file.name, bytes, { zeroAbsent: next.zeroAbsent });
     render();
     document.getElementById("workspace").scrollIntoView({ behavior: "smooth", block: "start" });
     toast(incomingNote || `${incomingRows.length} قلم در ${incomingTitle}`);
@@ -850,6 +861,7 @@ document.getElementById("xlsx").addEventListener("click", async () => {
     when: new Date(),
     rates,
     requirementDays,
+    zeroAbsent: zeroAbsentSourceItems,
   });
   const file = await unzipEntry(packed.bytes, suffix);
   download(file, suffix, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -961,9 +973,17 @@ async function boot() {
   if (lastFiles?.inventory?.data) {
     try {
       const bytes = b64Bytes(lastFiles.inventory.data);
-      const loaded = inventoryFromSheets(await readWorkbook(bytes));
-      if (loaded.lines.length) {
-        inventory = loaded;
+      // بازیابی خودکار آپلود جدید نیست: rememberStock صدا زده نمی‌شود.
+      // صفر کردن فقط وقتی است که خود آپلود قبلی پرچم zeroAbsent را ذخیره کرده باشد.
+      // فایل ذخیره‌شدهٔ نسخه‌های قبل این پرچم را ندارد و موجودی قلم‌های غایب را صفر نمی‌کند.
+      const next = await resolveInventoryLoad(
+        { inventory: null, zeroAbsent: false },
+        bytes,
+        { type: "restore", zeroAbsent: lastFiles.inventory.zeroAbsent === true },
+      );
+      if (next.accepted) {
+        inventory = next.inventory;
+        zeroAbsentSourceItems = next.zeroAbsent;
         document.getElementById("inv-label").textContent = fileMeta(
           lastFiles.inventory.name || "آخرین موجودی ذخیره‌شده",
           inventory.lines.length,

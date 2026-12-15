@@ -434,6 +434,47 @@ function sheet1Items(sheets) {
   return items;
 }
 
+// مقدار مؤثر موجودی یک ردیف منبع.
+// شناسهٔ حاضر در فایل موجودی همان مقدار فایل را می‌گیرد.
+// اگر zeroAbsent روشن باشد و شناسه در فایل موجودی نباشد، مقدار صفر است (ردیف حذف نمی‌شود).
+// در غیر این صورت مقدار خود منبع می‌ماند؛ بازیابی خودکار آخرین فایل از همین حالت استفاده می‌کند.
+export function effectiveSourceQty(row, map, inventory, zeroAbsent) {
+  const id = cellText(row?.[map?.id]).toUpperCase();
+  if (id && inventory?.byId?.has(id)) return inventory.byId.get(id);
+  if (zeroAbsent && id) return 0;
+  return parseNumber(row?.[map?.qty]) || 0;
+}
+
+// نتیجهٔ بارگذاری موجودی. فایل نامعتبر وضعیت قبلی را برمی‌گرداند و چیزی را صفر نمی‌کند.
+// آپلود صریح، صفر کردن قلم‌های غایب را روشن می‌کند. بازیابی خودکار فقط اگر همان پرچم ذخیره شده باشد.
+export function applyInventoryLoad(state, loaded, mode) {
+  const current = {
+    inventory: state?.inventory ?? null,
+    zeroAbsent: state?.zeroAbsent === true,
+    accepted: false,
+  };
+  if (!loaded?.lines?.length) return current;
+  if (mode?.type === "upload") return { inventory: loaded, zeroAbsent: true, accepted: true };
+  if (mode?.type === "restore") return { inventory: loaded, zeroAbsent: mode.zeroAbsent === true, accepted: true };
+  return current;
+}
+
+export async function resolveInventoryLoad(state, bytes, mode) {
+  const current = {
+    inventory: state?.inventory ?? null,
+    zeroAbsent: state?.zeroAbsent === true,
+    accepted: false,
+  };
+  let loaded;
+  try {
+    loaded = inventoryFromSheets(await readWorkbook(bytes));
+  } catch (error) {
+    return { ...current, error };
+  }
+  if (!loaded?.lines?.length) return { ...current, error: new Error("ردیف کالا پیدا نشد") };
+  return applyInventoryLoad(current, loaded, mode);
+}
+
 export function readTable(sheets) {
   let best = null;
   for (const sheet of sheets) {
@@ -689,7 +730,7 @@ export function needFigures(item, { slab, billet, bloom, days, rates, requiremen
   };
 }
 
-export async function buildOutputs({ inventory, sourceTable, slab, billet, bloom, days, when, rates, requirementDays }) {
+export async function buildOutputs({ inventory, sourceTable, slab, billet, bloom, days, when, rates, requirementDays, zeroAbsent = false }) {
   const contractors = [];
   const seen = new Map();
   for (const line of inventory.lines) {
@@ -716,9 +757,11 @@ export async function buildOutputs({ inventory, sourceTable, slab, billet, bloom
   for (const row of sourceTable.rows) {
     const id = cellText(row[sourceTable.map.id]).toUpperCase();
     const nextRow = row.map((value) => ({ value: value ?? "", style: 2 }));
-    if (inventory.byId.has(id)) {
-      matched += 1;
-      const next = inventory.byId.get(id);
+    const inFile = Boolean(id) && inventory.byId.has(id);
+    // قلم غایب از موجودی جدید صفر می‌شود؛ بقیهٔ ستون‌های همان ردیف دست نمی‌خورند.
+    if (inFile || (zeroAbsent && id)) {
+      if (inFile) matched += 1;
+      const next = effectiveSourceQty(row, sourceTable.map, inventory, zeroAbsent);
       const previous = parseNumber(row[sourceTable.map.qty]) || 0;
       nextRow[sourceTable.map.qty] = { value: next, style: previous === next ? 2 : 3 };
       if (previous !== next) changed += 1;
